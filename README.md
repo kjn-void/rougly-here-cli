@@ -18,7 +18,7 @@ $ ./roughly-here --sim Tokyo --maps
 https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003
 ```
 
-[![Google Maps screenshot showing the simulated estimate north of Tokyo, Japan](docs/google-maps-tokyo.png)](https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003)
+[![Google Maps screenshot showing the simulated estimate north of Tokyo, Japan](images/google-maps-tokyo.png)](https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003)
 
 *The red pin marks the estimate from `--sim Tokyo`, about 60 km north of Tokyo. Click the screenshot to open the pin in Google Maps.*
 
