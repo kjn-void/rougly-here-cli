@@ -16,13 +16,15 @@ import (
 // The browser's "Copy measurements" format, plus optional timing information
 // so a CLI export can reproduce the live calibration offline.
 type row struct {
-	ID    string   `json:"id"`
-	Lat   *float64 `json:"lat"`
-	Lon   *float64 `json:"lon"`
-	U     float64  `json:"u"`
-	RTT   float64  `json:"rtt"`
-	Noise float64  `json:"noiseMs,omitempty"`
-	Trips float64  `json:"roundTrips,omitempty"`
+	ID      string    `json:"id"`
+	Lat     *float64  `json:"lat"`
+	Lon     *float64  `json:"lon"`
+	U       float64   `json:"u"`
+	RTT     float64   `json:"rtt"`
+	Samples []float64 `json:"samplesMs,omitempty"`
+	Jitter  float64   `json:"jitterMs"`
+	Noise   float64   `json:"noiseMs,omitempty"`
+	Trips   float64   `json:"roundTrips,omitempty"`
 }
 
 type report struct {
@@ -77,7 +79,10 @@ func newReport(est locate.Estimate, results []locate.Ping, truth *locate.Point, 
 	if debug {
 		for _, p := range results {
 			a := p.Anchor
-			r.Run = append(r.Run, row{ID: a.ID, Lat: &a.Lat, Lon: &a.Lon, U: a.Uncertainty, RTT: p.RTT, Noise: p.NoiseMs, Trips: a.RoundTrips})
+			r.Run = append(r.Run, row{
+				ID: a.ID, Lat: &a.Lat, Lon: &a.Lon, U: a.Uncertainty, Trips: a.RoundTrips,
+				RTT: p.RTT, Samples: p.SamplesMs, Jitter: p.JitterMs, Noise: p.NoiseMs,
+			})
 		}
 	}
 
@@ -178,7 +183,21 @@ func readRun(path string, in io.Reader) ([]locate.Ping, *locate.Point, error) {
 		}
 
 		a := locate.Anchor{ID: x.ID, Point: locate.Point{Lat: *x.Lat, Lon: *x.Lon}, Uncertainty: x.U, RoundTrips: x.Trips}
-		results[i] = locate.Measure(a, x.RTT)
+		if x.Samples == nil {
+			// Older exports contain only the fastest reply.
+			x.Samples = []float64{x.RTT}
+		}
+		for _, ms := range x.Samples {
+			if ms <= 0 || ms > 3600000 {
+				return nil, nil, fmt.Errorf("invalid timing sample at row %d", i+1)
+			}
+		}
+
+		// Derive jitter from the samples even when the export includes it.
+		results[i] = locate.Measure(a, x.Samples...)
+		if results[i].RTT != x.RTT {
+			return nil, nil, fmt.Errorf("rtt must equal the fastest sample at row %d", i+1)
+		}
 		results[i].NoiseMs = x.Noise
 	}
 

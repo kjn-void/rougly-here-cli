@@ -32,7 +32,7 @@ The coordinates describe the estimated network exit. The country belongs to the 
 | `./roughly-here --watch` | Update the location and uncertainty radius on stderr while measurements arrive. |
 | `./roughly-here --debug` | Trace each probe round, timing recheck and search step on stderr. |
 | `./roughly-here --json` | Return a JSON object with coordinates, city, country, uncertainty and server counts. |
-| `./roughly-here --runs 2` | Keep each server's fastest reply across runs. Live starts are at least 15 seconds apart. |
+| `./roughly-here --runs 2` | Pool each server's samples across runs. Live starts are at least 15 seconds apart. |
 | `./roughly-here --timeout 3s` | Override the six-second timeout per request. |
 | `./roughly-here --all` | Probe all 238 endpoints for diagnostics. |
 | `./roughly-here --cities` | List supported city names. |
@@ -53,7 +53,7 @@ Warnings and claim checks go to stderr in text mode and into the result in JSON 
 
 `--debug` shows the distance limit from each server, the estimate after each round, and the best timings before and after serial rechecks. The final trace shows excluded servers, the area that satisfies the retained limits, three calibration rounds when available, and five passes that refine the coordinates.
 
-The distance table lists up to eight servers with the smallest modeled uncertainty. **Limit** is the physical upper bound including server location uncertainty. **Model** is the estimated range from timing, **Spread** its standard deviation, and **To pin** the distance from the server to the final coordinates. All distances are in kilometres.
+The distance table lists up to eight servers with the smallest modeled uncertainty. **RTT** is the fastest reply, **Samples** counts successful timings, and **Jitter** shows their sample standard deviation in milliseconds. **Limit** is the physical upper bound including server location uncertainty. **Model** is the estimated range from timing, **Spread** its standard deviation, and **To pin** the distance from the server to the final coordinates. All distances are in kilometres.
 
 ### Replay measurements offline
 
@@ -63,13 +63,23 @@ The distance table lists up to eight servers with the smallest modeled uncertain
 ./roughly-here --input - --json < run.json
 ```
 
-Replay also accepts the browser's **Copy measurements** export, either an array of rows or an object containing `run` and optional `truth` coordinates. Each row has `id`, `lat`, `lon`, `rtt` in milliseconds and optional `u` in kilometres. The CLI preserves additional timing information in its own exports. Duplicate IDs keep the lowest positive RTT. The reference location only affects the reported error.
+Replay also accepts the browser's **Copy measurements** export, either an array of rows or an object containing `run` and optional `truth` coordinates. Each row has `id`, `lat`, `lon`, `rtt` in milliseconds and optional `u` in kilometres. The reference location only affects the reported error.
+
+CLI exports include each server's `samplesMs` in collection order and its `jitterMs`. Replay checks that `rtt` matches the fastest sample and recomputes jitter from the samples. For older exports, each row contributes its single `rtt`. Rows with the same server ID are pooled.
 
 ## How it works
 
 A live run sends uncached HTTPS `HEAD` requests to 18 widely distributed endpoints and up to 38 more near the provisional estimate. It rechecks up to eight servers serially. Timing starts after connection setup and ends at the first response byte. Servers see the network source address. The CLI performs no IP lookup, reads no GPS data and saves no history.
 
 The estimator intersects physical distance limits, fits local delay and route inflation, and rejects inconsistent endpoints. It accounts for submarine cable routes, overland links and night lights. A VPN, mobile carrier, satellite gateway or HTTPS proxy can move the network exit far from the device.
+
+### Timing and uncertainty
+
+The CLI discards the warm-up request and failed requests. It keeps every successful timing, including slower serial rechecks. The fastest round-trip time still sets the physical distance limit.
+
+For each server, the estimator divides measured jitter by the number of round trips and adds it to the existing timing and server-location errors in quadrature. This gives a noisier server less influence when other factors are equal. A single sample contributes no measured jitter. The baseline noise still applies.
+
+The reported radius describes a circle with the same area as the model's 68.27% likelihood contour. The contour can be elongated or offset from the displayed pin. Jitter measures variation in reply times. Even a very stable route can give a misleading distance, so the radius is only a rough guide.
 
 ## Tests and attribution
 

@@ -73,15 +73,16 @@ func httpTimer(client *http.Client) timer {
 	}
 }
 
-func sample(ctx context.Context, clock timer, url string, timeout time.Duration, minimum *atomic.Int64) (time.Duration, error) {
+func sample(ctx context.Context, clock timer, url string, timeout time.Duration, minimum *atomic.Int64) ([]float64, error) {
 	// Discard the warm-up request.
 	if _, err := clock(ctx, url, timeout); err != nil {
-		return 0, err
+		return nil, err
 	}
 
 	fastest := time.Duration(minimum.Load())
 	near, far := max(80*time.Millisecond, fastest+50*time.Millisecond), max(180*time.Millisecond, fastest+150*time.Millisecond)
 
+	samples := make([]float64, 0, 7)
 	var best time.Duration
 	var lastErr error
 	count := 4
@@ -92,14 +93,19 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 			continue
 		}
 
-		if d > 0 && (best == 0 || d < best) {
+		if d <= 0 {
+			continue
+		}
+
+		samples = append(samples, float64(d)/float64(time.Millisecond))
+		if best == 0 || d < best {
 			best = d
 		}
 
 		if i == 1 && best > far {
 			break
 		}
-		if best > 0 && best < near {
+		if best < near {
 			count = 7
 		}
 	}
@@ -108,7 +114,7 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 		if lastErr == nil {
 			lastErr = errors.New("no valid samples")
 		}
-		return 0, lastErr
+		return nil, lastErr
 	}
 
 	for old := minimum.Load(); old == 0 || int64(best) < old; old = minimum.Load() {
@@ -117,11 +123,11 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 		}
 	}
 
-	return best, nil
+	return samples, nil
 }
 
-func measured(a locate.Anchor, d time.Duration) locate.Ping {
-	r := locate.Measure(a, float64(d)/float64(time.Millisecond))
+func measured(a locate.Anchor, samples []float64) locate.Ping {
+	r := locate.Measure(a, samples...)
 	r.NoiseMs = 1.2 // precise request-to-first-byte timing
 	return r
 }
@@ -180,8 +186,8 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 						return
 					}
 
-					d, err := sample(ctx, clock, a.URL, opts.Timeout, &minimum)
-					replies <- reply{measured(a, d), err}
+					samples, err := sample(ctx, clock, a.URL, opts.Timeout, &minimum)
+					replies <- reply{measured(a, samples), err}
 				}
 			}()
 		}
@@ -200,7 +206,8 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			}
 
 			answered = append(answered, p.Anchor)
-			opts.log("  %-26s %8.2f ms  %-18s  limit %7.1f km", p.Anchor.ID, p.RTT, p.Anchor.City, p.MaxKm)
+			opts.log("  %-26s %8.2f ms  %-18s  limit %7.1f km  %d samples  jitter %.2f ms",
+				p.Anchor.ID, p.RTT, p.Anchor.City, p.MaxKm, len(p.SamplesMs), p.JitterMs)
 
 			fresh = append(fresh, p)
 			if opts.OnUpdate != nil && ctx.Err() == nil {
@@ -252,7 +259,7 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 	opts.log("Refining (%d servers)", len(pool))
 	for i, p := range pool {
 		previous := p.RTT
-		samples := 0
+		samples := make([]float64, 0, 4)
 		timeout := min(opts.Timeout, max(1500*time.Millisecond, time.Duration(p.RTT*6*float64(time.Millisecond))))
 		for range 4 {
 			if ctx.Err() != nil {
@@ -265,20 +272,26 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 				break
 			}
 
-			samples++
-			if r := measured(p.Anchor, d); r.RTT > 0 && r.RTT < p.RTT {
-				p = r
+			if d > 0 {
+				samples = append(samples, float64(d)/float64(time.Millisecond))
 			}
 		}
 
-		opts.log("  %-26s %8.2f -> %7.2f ms  (%d/4 replies)", p.Anchor.ID, previous, p.RTT, samples)
-		pool[i] = p
+		// The refinement pool already includes the earlier samples.
+		// Merge only the new replies, even if none improved the minimum.
+		if len(samples) > 0 {
+			recheck := measured(p.Anchor, samples)
+			results = locate.Merge(results, []locate.Ping{recheck})
+			p.RTT = min(previous, recheck.RTT)
+		}
+
+		opts.log("  %-26s %8.2f -> %7.2f ms  (%d/4 replies)", p.Anchor.ID, previous, p.RTT, len(samples))
 
 		if opts.OnUpdate != nil && ctx.Err() == nil {
 			stage := fmt.Sprintf("Refine %d/%d", i+1, len(pool))
-			opts.OnUpdate(stage, locate.Merge(results, pool))
+			opts.OnUpdate(stage, results)
 		}
 	}
 
-	return locate.Merge(results, pool), ctx.Err()
+	return results, ctx.Err()
 }

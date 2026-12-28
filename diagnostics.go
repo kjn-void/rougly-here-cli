@@ -99,9 +99,10 @@ func showDistances(w io.Writer, est locate.Estimate) {
 	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].SigmaKm < ranked[j].SigmaKm })
 
 	fmt.Fprintln(w, "\nMost precise distance estimates (km, smallest spread first)")
-	fmt.Fprintf(w, "  %-26s %8s %9s %9s %9s %9s\n", "Server", "RTT (ms)", "Limit", "Model", "Spread", "To pin")
+	fmt.Fprintf(w, "  %-26s %8s %7s %11s %9s %9s %9s %9s\n",
+		"Server", "RTT (ms)", "Samples", "Jitter (ms)", "Limit", "Model", "Spread", "To pin")
 	for _, p := range ranked[:min(8, len(ranked))] {
-		fmt.Fprintf(w, "  %-26s %8.2f %9.1f %9.1f %9.1f %9.1f\n",
-			p.Anchor.ID, p.RTT, p.MaxKm, p.LikelyKm, p.SigmaKm, est.Center.Distance(p.Anchor.Point))
+		fmt.Fprintf(w, "  %-26s %8.2f %7d %11.2f %9.1f %9.1f %9.1f %9.1f\n",
+			p.Anchor.ID, p.RTT, len(p.SamplesMs), p.JitterMs, p.MaxKm, p.LikelyKm, p.SigmaKm, est.Center.Distance(p.Anchor.Point))
 	}
 }

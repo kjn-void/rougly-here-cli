@@ -69,6 +69,12 @@ func TestReplay(t *testing.T) {
 		t.Fatal("missing measurements, claim check or reference distance")
 	}
 
+	for _, row := range r.Run {
+		if len(row.Samples) != 2 || row.Jitter <= 0 || row.RTT != min(row.Samples[0], row.Samples[1]) {
+			t.Fatalf("missing pooled timings: %+v", row)
+		}
+	}
+
 	var again bytes.Buffer
 	err = run(context.Background(), []string{"--input", "-", "--json"}, &out, &again, &stderr)
 	if err != nil {
@@ -92,6 +98,20 @@ func TestBrowserExport(t *testing.T) {
 		if err != nil || len(got) != 1 || got[0].RTT != 12 || got[0].Anchor.Uncertainty != 15 || (truth != nil) != (s != rows) {
 			t.Fatalf("got %v %v %v", got, truth, err)
 		}
+	}
+}
+
+func TestReplayChecksSamples(t *testing.T) {
+	const prefix = `[{"id":"a","lat":0,"lon":0,"rtt":10,"jitterMs":999,"samplesMs":`
+	for _, samples := range []string{"[]", "[10,0]", "[10,3600001]", "[9,10]"} {
+		if _, _, err := readRun("-", strings.NewReader(prefix+samples+"}]")); err == nil {
+			t.Errorf("accepted invalid samples %s", samples)
+		}
+	}
+
+	got, _, err := readRun("-", strings.NewReader(prefix+"[10,12,14]}]"))
+	if err != nil || len(got) != 1 || got[0].JitterMs != 2 {
+		t.Fatalf("expected recomputed jitter: %v, %v", got, err)
 	}
 }
 
@@ -141,7 +161,7 @@ func TestWatchAndDebug(t *testing.T) {
 	}
 
 	for _, want := range []string{"Simulation  4 servers", "Simulation  40 servers  36.21408, 139.75003",
-		"Physical overlap", "Fit 3", "Pass 5", "Most precise distance estimates", "Final estimate"} {
+		"Physical overlap", "Fit 3", "Pass 5", "Most precise distance estimates", "Jitter (ms)", "Final estimate"} {
 		if !strings.Contains(diagnostics.String(), want) {
 			t.Errorf("missing %q in diagnostics", want)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -63,10 +64,28 @@ func TestAdaptiveSampling(t *testing.T) {
 			return time.Duration(tc.ms) * time.Millisecond, nil
 		}
 
-		d, err := sample(context.Background(), clock, "", time.Second, &minimum)
-		if err != nil || d != time.Duration(tc.ms)*time.Millisecond || calls != tc.calls {
-			t.Errorf("%+v: %v after %d calls, %v", tc, d, calls, err)
+		samples, err := sample(context.Background(), clock, "", time.Second, &minimum)
+		if err != nil || len(samples) != tc.calls-1 || slices.Min(samples) != float64(tc.ms) || calls != tc.calls {
+			t.Errorf("%+v: %v after %d calls, %v", tc, samples, calls, err)
 		}
+	}
+}
+
+func TestSampleSkipsFailedRequests(t *testing.T) {
+	times := []time.Duration{1, 130, 0, 120, 123}
+	clock := func(context.Context, string, time.Duration) (time.Duration, error) {
+		ms := times[0]
+		times = times[1:]
+		if ms == 0 {
+			return 0, context.DeadlineExceeded
+		}
+		return ms * time.Millisecond, nil
+	}
+
+	var minimum atomic.Int64
+	got, err := sample(context.Background(), clock, "", time.Second, &minimum)
+	if err != nil || !slices.Equal(got, []float64{130, 120, 123}) || minimum.Load() != int64(120*time.Millisecond) {
+		t.Fatalf("got %v, minimum %d, err %v", got, minimum.Load(), err)
 	}
 }
 
@@ -162,6 +181,11 @@ func TestRefinementKeepsFasterReply(t *testing.T) {
 	got, err := run(context.Background(), locate.New(), opts, nil, []locate.Anchor{anchor}, clock)
 	if err != nil || len(got) != 1 || got[0].RTT != 5 || calls != 12 {
 		t.Fatalf("got %v after %d requests, err %v", got, calls, err)
+	}
+
+	want := []float64{10, 10, 10, 10, 10, 10, 10, 10, 5, 10, 10}
+	if !slices.Equal(got[0].SamplesMs, want) || got[0].JitterMs <= 0 {
+		t.Fatalf("unexpected refinement samples: %+v", got[0])
 	}
 
 	if strings.Join(updates, ",") != "Scouting,Refine 1/1" || !strings.Contains(log.String(), "5.00 ms  (4/4 replies)") {

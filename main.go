@@ -41,7 +41,7 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	vpn := flags.String("vpn", "", "check a claimed city against the measured distance limits")
 	input := flags.String("input", "", "replay measurement JSON from a file or - for stdin")
 
-	runs := flags.Int("runs", 1, "accumulate the fastest measurement per server across runs")
+	runs := flags.Int("runs", 1, "pool timing samples per server across runs")
 	all := flags.Bool("all", false, "measure all public endpoints instead of using the staged plan")
 	timeout := flags.Duration("timeout", 6*time.Second, "timeout per live HTTP request")
 

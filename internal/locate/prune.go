@@ -51,7 +51,7 @@ func (e *Estimator) consensus(obs observations) []Ping {
 
 func early(r Ping, d, excess, delay, k float64) (gap, spread float64) {
 	trip := k * travel(d, excess)
-	return delay + trip - r.perTrip(), math.Hypot(2+.1*trip, uncertainty(r.Anchor))
+	return delay + trip - r.perTrip(), math.Hypot(2+.1*trip, r.uncertaintyMs())
 }
 
 // Overlapping discs can hide a mislocated anycast endpoint. A suspect must

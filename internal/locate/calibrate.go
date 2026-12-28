@@ -12,7 +12,11 @@ const (
 
 func travel(d, excess float64) float64 { return (d + excess + nearExtra*min(d, nearKm)) * msPerKm }
 
-func uncertainty(a Anchor) float64 { return .55 * a.Uncertainty * msPerKm }
+// Combine independent location and timing errors in milliseconds per trip.
+// The route noise floor still applies when jitter is zero or unknown.
+func (p Ping) uncertaintyMs() float64 {
+	return math.Hypot(.55*p.Anchor.Uncertainty*msPerKm, p.jitterPerTrip())
+}
 
 func physical(d float64, a Anchor) float64 { return max(0, d-a.Uncertainty) * (2 / FibreLimit) }
 
@@ -78,7 +82,7 @@ func (m *model) reweight(fit regression) {
 		if noise == 0 {
 			noise = 2
 		}
-		s.noise = math.Hypot(noise+.2*tr+quad*tr*tr, uncertainty(r.Anchor))
+		s.noise = math.Hypot(noise+.2*tr+quad*tr*tr, r.uncertaintyMs())
 
 		if fit.k > 0 {
 			tt := travel(arc(pos.dot(r.pos)), m.excess[i])

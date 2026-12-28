@@ -18,6 +18,8 @@ type Anchor struct {
 
 type Ping struct {
 	Anchor                        Anchor
+	SamplesMs                     []float64
+	JitterMs                      float64
 	RTT, MaxKm, LikelyKm, SigmaKm float64
 	// Zero selects the default for simulated or imported measurements.
 	NoiseMs float64
@@ -25,20 +27,46 @@ type Ping struct {
 
 func (p Ping) perTrip() float64 { return p.RTT / max(1, p.Anchor.RoundTrips) }
 
-func Measure(a Anchor, ms float64) Ping {
-	if !(ms > 0) || math.IsInf(ms, 0) {
-		ms = 0
+func (p Ping) jitterPerTrip() float64 { return p.JitterMs / max(1, p.Anchor.RoundTrips) }
+
+// Measure keeps the fastest reply for the distance limit and estimates
+// timing jitter from the sample standard deviation of all valid replies.
+func Measure(a Anchor, samples ...float64) Ping {
+	p := Ping{Anchor: a, SamplesMs: make([]float64, 0, len(samples))}
+	var mean, sumSquares float64
+
+	for _, ms := range samples {
+		if !(ms > 0) || math.IsInf(ms, 0) {
+			continue
+		}
+
+		p.SamplesMs = append(p.SamplesMs, ms)
+		if p.RTT == 0 || ms < p.RTT {
+			p.RTT = ms
+		}
+
+		// Welford's update avoids cancellation for nearly identical timings.
+		delta := ms - mean
+		mean += delta / float64(len(p.SamplesMs))
+		sumSquares += delta * (ms - mean)
 	}
 
-	p := Ping{Anchor: a, RTT: ms, MaxKm: min(MaxDistance, ms/2*FibreLimit+a.Uncertainty)}
+	if n := len(p.SamplesMs); n > 1 {
+		p.JitterMs = math.Sqrt(sumSquares / float64(n-1))
+	}
+
+	p.MaxKm = min(MaxDistance, p.RTT/2*FibreLimit+a.Uncertainty)
 
 	// Only the soft estimate discounts multiple trips. The hard bound uses the whole RTT.
-	p.LikelyKm = clamp((p.perTrip()-6)/msPerKm/1.5, 0, p.MaxKm)
+	const defaultSlope = msPerKm * 1.5
+	p.LikelyKm = clamp((p.perTrip()-6)/defaultSlope, 0, p.MaxKm)
 	p.SigmaKm = 150 + .25*p.LikelyKm
 	if a.RoundTrips > 1 {
 		p.SigmaKm *= 1.6
 	}
 
+	// Before calibration, convert jitter using the default route inflation.
+	p.SigmaKm = math.Hypot(p.SigmaKm, p.jitterPerTrip()/defaultSlope)
 	return p
 }
 
@@ -58,9 +86,19 @@ func Merge(prev, next []Ping) []Ping {
 		if !ok {
 			byID[r.Anchor.ID] = len(out)
 			out = append(out, r)
-		} else if r.RTT < out[i].RTT {
-			out[i] = r
+			continue
 		}
+
+		// Keep the fastest reply's metadata, but pool every timed sample.
+		old := out[i]
+		best := old
+		if r.RTT < old.RTT {
+			best = r
+		}
+
+		samples := slices.Concat(old.SamplesMs, r.SamplesMs)
+		out[i] = Measure(best.Anchor, samples...)
+		out[i].NoiseMs = best.NoiseMs
 	}
 
 	return out
