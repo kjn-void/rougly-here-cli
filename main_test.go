@@ -15,16 +15,38 @@ import (
 
 func TestCLI(t *testing.T) {
 	for _, tc := range []struct{ sim, want string }{
-		{"Tokyo", "139.75003, 36.21408, Japan, Tokyo\n"},
-		{"dallas", "-97.25004, 32.74976, United States, Dallas\n"},
-		{"Sydney", "151.24948, -33.75008, Australia, Sydney\n"},
-		{"Paris", "3.24996, 50.25056, France, Lille\n"},
+		{"Tokyo", "36.21408, 139.75003, Japan, Tokyo\n"},
+		{"dallas", "32.74976, -97.25004, United States, Dallas\n"},
+		{"Sydney", "-33.75008, 151.24948, Australia, Sydney\n"},
+		{"Paris", "50.25056, 3.24996, France, Lille\n"},
 	} {
 		var out, stderr bytes.Buffer
 		err := run(context.Background(), []string{"--sim", tc.sim}, nil, &out, &stderr)
 		if err != nil || out.String() != tc.want || stderr.Len() != 0 {
 			t.Errorf("%s: got %q stderr %q err %v", tc.sim, out.String(), stderr.String(), err)
 		}
+	}
+}
+
+func TestMaps(t *testing.T) {
+	const want = "https://www.google.com/maps/search/?api=1&query=32.74976%2C-97.25004"
+	var out, stderr bytes.Buffer
+	args := []string{"--sim", "Dallas", "--maps"}
+	if err := run(context.Background(), args, nil, &out, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want+"\n" || stderr.Len() != 0 {
+		t.Fatalf("got %q stderr %q", out.String(), stderr.String())
+	}
+	out.Reset()
+	if err := run(context.Background(), append(args, "--json"), nil, &out, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		MapsURL string `json:"mapsUrl"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.MapsURL != want {
+		t.Fatalf("got %q, err %v", out.String(), err)
 	}
 }
 
@@ -66,7 +88,7 @@ func TestBrowserExport(t *testing.T) {
 }
 
 func TestInvalidArgs(t *testing.T) {
-	for _, args := range [][]string{{"--sim", "Atlantis"}, {"--vpn", "Atlantis"}, {"--sim", "Tokyo", "--all"}, {"--input", "-"}, {"--runs", "0"}, {"--timeout", "-1s"}, {"--seed", "4"}, {"--input", "-", "--sim", "Tokyo"}} {
+	for _, args := range [][]string{{"--cities", "--maps"}, {"--sim", "Atlantis"}, {"--vpn", "Atlantis"}, {"--sim", "Tokyo", "--all"}, {"--input", "-"}, {"--runs", "0"}, {"--timeout", "-1s"}, {"--seed", "4"}, {"--input", "-", "--sim", "Tokyo"}} {
 		var out, stderr bytes.Buffer
 		if err := run(context.Background(), args, strings.NewReader(`[{"id":"x","rtt":2}]`), &out, &stderr); err == nil || out.Len() != 0 {
 			t.Errorf("accepted %v", args)

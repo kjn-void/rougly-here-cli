@@ -7,11 +7,13 @@ go build -o roughly-here .
 ./roughly-here
 ```
 
-Standard output contains **longitude, latitude, country, closest city** in that order. Coordinates use signed decimal degrees, positive east and north. Try a reproducible offline run with Tokyo.
+Standard output contains **latitude, longitude, country, closest city** in that order. Coordinates use signed decimal degrees, positive north and east. Try a reproducible offline run with Tokyo.
 
 ```console
 $ ./roughly-here --sim Tokyo
-139.75003, 36.21408, Japan, Tokyo
+36.21408, 139.75003, Japan, Tokyo
+$ ./roughly-here --sim Tokyo --maps
+https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003
 ```
 
 The coordinates describe the estimated network exit. The country belongs to the nearest of 795 catalogued cities and can differ from the actual country near borders. The number of decimal places is for formatting. Use `--json` to see the estimated uncertainty radius in kilometres.
@@ -20,6 +22,7 @@ The coordinates describe the estimated network exit. The country belongs to the 
 
 | Command | Effect |
 | --- | --- |
+| `./roughly-here --maps` | Print only a Google Maps URL for the estimate. Combine with `--json` to include `mapsUrl` in the result. |
 | `./roughly-here --debug` | Show probe timings and calibration details on stderr. |
 | `./roughly-here --json` | Return a JSON object with coordinates, city, country, uncertainty and server counts. |
 | `./roughly-here --runs 2` | Keep each server's fastest reply across runs. Live starts are at least 15 seconds apart. |

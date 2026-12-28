@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 
 	"roughly-here-cli/internal/locate"
@@ -25,10 +26,11 @@ type row struct {
 }
 
 type report struct {
-	Longitude     float64         `json:"longitude"`
 	Latitude      float64         `json:"latitude"`
+	Longitude     float64         `json:"longitude"`
 	Country       string          `json:"country"`
 	City          string          `json:"city"`
+	MapsURL       string          `json:"mapsUrl,omitempty"`
 	RadiusKm      float64         `json:"radiusKm"`
 	NearestCityKm float64         `json:"nearestCityKm"`
 	ReachKm       float64         `json:"reachKm"`
@@ -44,7 +46,7 @@ type report struct {
 
 func newReport(est locate.Estimate, results []locate.Ping, truth *locate.Point, claim locate.City, debug bool) report {
 	r := report{
-		Longitude: est.Center.Lon, Latitude: est.Center.Lat, Country: est.NearestCity.Country, City: est.NearestCity.Name,
+		Latitude: est.Center.Lat, Longitude: est.Center.Lon, Country: est.NearestCity.Country, City: est.NearestCity.Name,
 		RadiusKm: est.RadiusKm, NearestCityKm: est.NearestCityKm, ReachKm: min(locate.MaxDistance, est.RadiusKm+est.NearestCityKm),
 		Servers: len(results), Used: len(est.Calibrated), Inflation: est.Inflation,
 	}
@@ -76,6 +78,11 @@ func newReport(est locate.Estimate, results []locate.Ping, truth *locate.Point, 
 	return r
 }
 
+func (r report) googleMapsURL() string {
+	coords := fmt.Sprintf("%.5f,%.5f", r.Latitude, r.Longitude)
+	return "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(coords)
+}
+
 func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 	if debug {
 		fmt.Fprintf(stderr, "%d of %d servers used, radius %.1f km, nearest city %.1f km away\n", r.Used, r.Servers, r.RadiusKm, r.NearestCityKm)
@@ -87,7 +94,9 @@ func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 		}
 	}
 	if asJSON {
-		return json.NewEncoder(out).Encode(r)
+		encoder := json.NewEncoder(out)
+		encoder.SetEscapeHTML(false) // Keep the Maps URL directly copyable.
+		return encoder.Encode(r)
 	}
 	if r.Warning != "" {
 		fmt.Fprintln(stderr, "warning:", r.Warning)
@@ -99,7 +108,11 @@ func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 			fmt.Fprintf(stderr, "%s is consistent with the physical limits\n", v.Claim.Name)
 		}
 	}
-	_, err := fmt.Fprintf(out, "%.5f, %.5f, %s, %s\n", r.Longitude, r.Latitude, r.Country, r.City)
+	if r.MapsURL != "" {
+		_, err := fmt.Fprintln(out, r.MapsURL)
+		return err
+	}
+	_, err := fmt.Fprintf(out, "%.5f, %.5f, %s, %s\n", r.Latitude, r.Longitude, r.Country, r.City)
 	return err
 }
 

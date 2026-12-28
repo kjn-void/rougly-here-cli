@@ -42,10 +42,11 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	timeout := flags.Duration("timeout", 6*time.Second, "timeout per live HTTP request")
 	debug := flags.Bool("debug", false, "show diagnostics on stderr and include measurements in JSON")
 	asJSON := flags.Bool("json", false, "write a JSON result")
+	maps := flags.Bool("maps", false, "print the Google Maps URL or include it in JSON")
 	cities := flags.Bool("cities", false, "list supported cities and exit")
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: roughly-here [flags]")
-		fmt.Fprintln(stderr, "Estimate network location using HTTPS timings. Output is longitude, latitude, country, closest city.")
+		fmt.Fprintln(stderr, "Estimate network location using HTTPS timings. Output is latitude, longitude, country, closest city.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -53,6 +54,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected argument %q (see --help)", flags.Arg(0))
+	}
+	if *cities && *maps {
+		return errors.New("--maps requires a location estimate and cannot be used with --cities")
 	}
 	if *cities {
 		if *asJSON {
@@ -109,6 +113,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	}
 	est := e.Estimate(results)
 	report := newReport(est, results, truth, claim, *debug)
+	if *maps {
+		report.MapsURL = report.googleMapsURL()
+	}
 	return report.write(out, stderr, *asJSON, *debug)
 }
 
