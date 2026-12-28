@@ -127,3 +127,37 @@ func TestLiveCLI(t *testing.T) {
 		t.Fatalf("got %q stderr %q requests %d", out.String(), stderr.String(), requests.Load())
 	}
 }
+
+func TestWatchAndDebug(t *testing.T) {
+	var out, diagnostics bytes.Buffer
+	args := []string{"--sim", "Tokyo", "--watch", "--debug", "--json"}
+	if err := run(context.Background(), args, nil, &out, &diagnostics); err != nil {
+		t.Fatal(err)
+	}
+
+	var r report
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil || r.City != "Tokyo" || len(r.Run) != 40 {
+		t.Fatalf("invalid result on stdout: %v", err)
+	}
+
+	for _, want := range []string{"Simulation  4 servers", "Simulation  40 servers  36.21408, 139.75003",
+		"Physical overlap", "Fit 3", "Pass 5", "Most precise distance estimates", "Final estimate"} {
+		if !strings.Contains(diagnostics.String(), want) {
+			t.Errorf("missing %q in diagnostics", want)
+		}
+	}
+
+	var replay bytes.Buffer
+	diagnostics.Reset()
+	args = []string{"--input", "-", "--watch", "--maps"}
+	if err := run(context.Background(), args, &out, &replay, &diagnostics); err != nil {
+		t.Fatal(err)
+	}
+
+	if replay.String() != "https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003\n" {
+		t.Fatalf("unexpected stdout %q", replay.String())
+	}
+	if !strings.Contains(diagnostics.String(), "Replay  4 servers") || strings.ContainsAny(diagnostics.String(), "\r\033") {
+		t.Fatalf("expected plain-text progress on stderr: %q", diagnostics.String())
+	}
+}

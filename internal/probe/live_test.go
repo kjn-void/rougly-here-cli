@@ -86,7 +86,8 @@ func TestStagedRun(t *testing.T) {
 		t.Fatalf("got %d replies, %v\n%s", len(results), err, &log)
 	}
 
-	for _, stage := range []string{"Scouting (18", "Nearby (24", "Nearby (14", "Refining (8"} {
+	for _, stage := range []string{"Scouting (18", "Nearby (24", "Nearby (14", "Refining (8",
+		"Estimate after 18 servers", "Estimate after 42 servers", "Estimate after 56 servers"} {
 		if !strings.Contains(log.String(), stage) {
 			t.Fatalf("missing stage %q", stage)
 		}
@@ -133,5 +134,37 @@ func TestNearbyPrefersDifferentProviders(t *testing.T) {
 
 	if len(nearby(pool, got, origin, 2)) != 0 {
 		t.Fatal("metro quota ignored")
+	}
+}
+
+func TestRefinementKeepsFasterReply(t *testing.T) {
+	// One warm-up, seven nearby samples, then four serial rechecks.
+	anchor := locate.Anchor{ID: "test", Point: locate.Point{Lat: 35, Lon: 139}}
+	calls := 0
+	clock := func(context.Context, string, time.Duration) (time.Duration, error) {
+		calls++
+		if calls == 10 {
+			return 5 * time.Millisecond, nil
+		}
+		return 10 * time.Millisecond, nil
+	}
+
+	var log bytes.Buffer
+	var updates []string
+	opts := Options{Timeout: time.Second, Debug: &log}
+	opts.OnUpdate = func(stage string, results []locate.Ping) {
+		updates = append(updates, stage)
+		if stage == "Refine 1/1" && results[0].RTT != 5 {
+			t.Errorf("watch missed the improved RTT: %v", results[0].RTT)
+		}
+	}
+
+	got, err := run(context.Background(), locate.New(), opts, nil, []locate.Anchor{anchor}, clock)
+	if err != nil || len(got) != 1 || got[0].RTT != 5 || calls != 12 {
+		t.Fatalf("got %v after %d requests, err %v", got, calls, err)
+	}
+
+	if strings.Join(updates, ",") != "Scouting,Refine 1/1" || !strings.Contains(log.String(), "5.00 ms  (4/4 replies)") {
+		t.Fatalf("updates %v, log %s", updates, &log)
 	}
 }

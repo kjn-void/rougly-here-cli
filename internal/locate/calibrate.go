@@ -180,7 +180,7 @@ func (m *model) fit(v vector) (delay, k, cost float64) {
 	return
 }
 
-func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regression, float64) {
+func (e *Estimator) calibrate(obs observations, cells []cell, seed Point, trace *SearchTrace) (regression, float64) {
 	m := newModel(obs)
 	m.reweight(regression{})
 
@@ -224,7 +224,7 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 		}
 	}
 
-	for round := range 3 {
+	for round := range trace.Calibration {
 		best.cost = math.Inf(1)
 		if round > 0 {
 			m.reweight(best)
@@ -237,6 +237,8 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 
 		neighborhood(best.p, .4, 5, visit)
 		neighborhood(best.p, .08, 5, visit)
+
+		trace.Calibration[round] = FitStep{Center: best.p, DelayMs: best.delay, Inflation: best.k}
 	}
 
 	m.reweight(best)

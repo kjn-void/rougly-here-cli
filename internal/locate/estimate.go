@@ -9,6 +9,22 @@ type Estimate struct {
 	FeasibleAreaKm2, PeakLogL float64
 	OverheadMs, Inflation     float64 // Inflation is zero when calibration wasn't possible.
 	Calibrated                []Ping
+	Search                    SearchTrace
+}
+
+// SearchTrace belongs to the accepted solution. Trial fits made while
+// checking suspected outliers never appear in the final trace.
+type SearchTrace struct {
+	GridPoints, FeasiblePoints int
+	Start                      Point
+	Passes                     [5]Point
+	Calibration                [3]FitStep
+	ExclusionReason            string
+}
+
+type FitStep struct {
+	Center             Point
+	DelayMs, Inflation float64
 }
 
 // An Estimator reuses the coarse prior and cached overland links across
@@ -107,16 +123,20 @@ func neighborhood(center Point, step float64, n int, visit func(Point)) {
 	}
 }
 
-func refine(start Point, passes, n int, score func(Point) float64) (Point, float64) {
+func refine(start Point, passes, n int, trace []Point, score func(Point) float64) (Point, float64) {
 	p, best, step := start, score(start), 2.
 
-	for range passes {
+	for i := range passes {
 		step /= 5
 		neighborhood(p, step, n, func(q Point) {
 			if s := score(q); s > best {
 				p, best = q, s
 			}
 		})
+
+		if trace != nil {
+			trace[i] = p
+		}
 	}
 
 	p.Lon = wrapLon(p.Lon)
@@ -132,7 +152,7 @@ func (e *Estimator) seed(obs observations) (Point, bool) {
 		}
 	}
 
-	p, score := refine(start, 5, 6, func(q Point) float64 { _, v := obs.evaluate(q.unit()); return -v })
+	p, score := refine(start, 5, 6, nil, func(q Point) float64 { _, v := obs.evaluate(q.unit()); return -v })
 	if score == 0 {
 		return p, true
 	}
@@ -162,15 +182,18 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 		start, possible = e.seed(obs)
 		if !possible && prune && len(obs) >= 6 {
 			if clean := e.consensus(obs); clean != nil {
-				return e.solve(clean, false)
+				est := e.solve(clean, false)
+				est.Search.ExclusionReason = "conflicting physical limits"
+				return est
 			}
 		}
 	}
 
+	trace := SearchTrace{GridPoints: len(e.grid), FeasiblePoints: len(cells)}
 	var fit regression
 	scale := 1.
 	if possible && len(obs) >= 4 {
-		fit, scale = e.calibrate(obs, cells, start)
+		fit, scale = e.calibrate(obs, cells, start, &trace)
 	}
 
 	// Find both the posterior mode (reported location) and the raw maximum
@@ -191,7 +214,8 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 		}
 	}
 
-	center, _ := refine(start, 5, 6, func(q Point) float64 {
+	trace.Start = start
+	center, _ := refine(start, len(trace.Passes), 6, trace.Passes[:], func(q Point) float64 {
 		l, v := obs.evaluate(q.unit())
 		if v > 0 {
 			return -1e12 - v
@@ -203,6 +227,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 	possible = violation == 0
 	if prune && possible && len(obs) >= 8 && fit.k > 0 {
 		if clean := e.rejectEarly(results, center, fit); clean != nil {
+			clean.Search.ExclusionReason = "unexpectedly fast reply confirmed by refitting"
 			return *clean
 		}
 	}
@@ -213,7 +238,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			raw = center
 		}
 
-		p, l := refine(raw, 3, 3, func(q Point) float64 {
+		p, l := refine(raw, 3, 3, nil, func(q Point) float64 {
 			l, v := obs.evaluate(q.unit())
 			if v > 0 {
 				return math.Inf(-1)
@@ -229,6 +254,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 	city, d := nearest(center)
 	est := Estimate{
 		Center:        center,
+		Search:        trace,
 		NearestCity:   city,
 		NearestCityKm: d,
 		PeakLogL:      peak,

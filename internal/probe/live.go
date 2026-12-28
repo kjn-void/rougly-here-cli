@@ -21,6 +21,9 @@ type Options struct {
 	All     bool
 	Timeout time.Duration
 	Debug   io.Writer
+
+	// OnUpdate runs on the collector goroutine as replies arrive.
+	OnUpdate func(stage string, results []locate.Ping)
 }
 
 func (o Options) log(format string, args ...any) {
@@ -165,7 +168,7 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			ping locate.Ping
 			err  error
 		}
-		replies := make(chan reply)
+		replies := make(chan reply, len(batch))
 
 		var wg sync.WaitGroup
 		for range min(6, len(batch)) {
@@ -197,14 +200,31 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			}
 
 			answered = append(answered, p.Anchor)
+			opts.log("  %-26s %8.2f ms  %-18s  limit %7.1f km", p.Anchor.ID, p.RTT, p.Anchor.City, p.MaxKm)
+
 			fresh = append(fresh, p)
-			opts.log("  %s %.2f ms", p.Anchor.ID, p.RTT)
+			if opts.OnUpdate != nil && ctx.Err() == nil {
+				opts.OnUpdate(stage, locate.Merge(results, fresh))
+			}
 		}
+
 		results = locate.Merge(results, fresh)
+	}
+
+	// Reuse the estimate that drives selection for the end-of-round summary.
+	estimate := func() locate.Estimate {
+		est := e.Estimate(results)
+		opts.log("  Estimate after %d servers: %.5f, %.5f  %s, %s  radius %.1f km  (%d used)",
+			len(results), est.Center.Lat, est.Center.Lon, est.NearestCity.Name, est.NearestCity.Country,
+			est.RadiusKm, len(est.Calibrated))
+		return est
 	}
 
 	if len(seed) < 4 || opts.All {
 		ask("Scouting", spread(remaining, 18))
+		if opts.All && opts.Debug != nil && len(results) > 0 && len(remaining) > 0 {
+			estimate()
+		}
 	}
 
 	if opts.All {
@@ -215,7 +235,7 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 				break
 			}
 
-			est := e.Estimate(results)
+			est := estimate()
 			ask("Nearby", nearby(remaining, answered, est.Center, n))
 		}
 	}
@@ -228,9 +248,11 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 	}
 
 	// Re-time the most useful endpoints serially to reduce self-induced queuing.
-	pool := refinePool(e.Estimate(results))
+	pool := refinePool(estimate())
 	opts.log("Refining (%d servers)", len(pool))
-	for _, p := range pool {
+	for i, p := range pool {
+		previous := p.RTT
+		samples := 0
 		timeout := min(opts.Timeout, max(1500*time.Millisecond, time.Duration(p.RTT*6*float64(time.Millisecond))))
 		for range 4 {
 			if ctx.Err() != nil {
@@ -239,11 +261,22 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 
 			d, err := clock(ctx, p.Anchor.URL, timeout)
 			if err != nil {
+				opts.log("  %s recheck failed (%v)", p.Anchor.ID, err)
 				break
 			}
+
+			samples++
 			if r := measured(p.Anchor, d); r.RTT > 0 && r.RTT < p.RTT {
 				p = r
 			}
+		}
+
+		opts.log("  %-26s %8.2f -> %7.2f ms  (%d/4 replies)", p.Anchor.ID, previous, p.RTT, samples)
+		pool[i] = p
+
+		if opts.OnUpdate != nil && ctx.Err() == nil {
+			stage := fmt.Sprintf("Refine %d/%d", i+1, len(pool))
+			opts.OnUpdate(stage, locate.Merge(results, pool))
 		}
 	}
 

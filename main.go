@@ -45,7 +45,8 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	all := flags.Bool("all", false, "measure all public endpoints instead of using the staged plan")
 	timeout := flags.Duration("timeout", 6*time.Second, "timeout per live HTTP request")
 
-	debug := flags.Bool("debug", false, "show diagnostics on stderr and include measurements in JSON")
+	watch := flags.Bool("watch", false, "show the evolving location estimate on stderr")
+	debug := flags.Bool("debug", false, "trace probes and location search on stderr and include measurements in JSON")
 	asJSON := flags.Bool("json", false, "write a JSON result")
 	maps := flags.Bool("maps", false, "print the Google Maps URL or include it in JSON")
 	cities := flags.Bool("cities", false, "list supported cities and exit")
@@ -63,6 +64,9 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		return fmt.Errorf("unexpected argument %q (see --help)", flags.Arg(0))
 	}
 
+	if *cities && *watch {
+		return errors.New("--watch requires a location estimate and cannot be used with --cities")
+	}
 	if *cities && *maps {
 		return errors.New("--maps requires a location estimate and cannot be used with --cities")
 	}
@@ -123,12 +127,24 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 		opts.Debug = stderr
 	}
 
+	var finishWatch func()
+	if *watch {
+		opts.OnUpdate, finishWatch = watchEstimates(stderr, e, *debug)
+	}
+
 	results, truth, err := collect(ctx, e, opts, in, *input, origin, *runs, uint32(*seed))
+	if finishWatch != nil {
+		finishWatch()
+	}
 	if err != nil {
 		return err
 	}
 
 	est := e.Estimate(results)
+	if *debug {
+		showSearch(stderr, est, results)
+	}
+
 	report := newReport(est, results, truth, claim, *debug)
 	if *maps {
 		report.MapsURL = report.googleMapsURL()
@@ -139,7 +155,15 @@ func run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 
 func collect(ctx context.Context, e *locate.Estimator, opts probe.Options, in io.Reader, input string, origin locate.City, runs int, seed uint32) ([]locate.Ping, *locate.Point, error) {
 	if input != "" {
-		return readRun(input, in)
+		results, truth, err := readRun(input, in)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if err := watchBatch(ctx, opts, "Replay", nil, results); err != nil {
+			return nil, nil, err
+		}
+		return results, truth, nil
 	}
 
 	var results []locate.Ping
@@ -151,7 +175,12 @@ func collect(ctx context.Context, e *locate.Estimator, opts probe.Options, in io
 		}
 
 		if origin.Name != "" {
-			results = locate.Merge(results, locate.Simulate(origin.Point, seed+uint32(i)))
+			batch := locate.Simulate(origin.Point, seed+uint32(i))
+			if err := watchBatch(ctx, opts, "Simulation", results, batch); err != nil {
+				return nil, nil, err
+			}
+
+			results = locate.Merge(results, batch)
 			continue
 		}
 
@@ -176,4 +205,25 @@ func collect(ctx context.Context, e *locate.Estimator, opts probe.Options, in io
 		return results, &origin.Point, nil
 	}
 	return results, nil, nil
+}
+
+// Offline measurements arrive together. Replay prefixes in their original
+// order and cap the number of intermediate solves for large imports.
+func watchBatch(ctx context.Context, opts probe.Options, stage string, seed, batch []locate.Ping) error {
+	if opts.OnUpdate == nil || len(batch) == 0 {
+		return nil
+	}
+
+	const maxUpdates = 64
+	stride := (len(batch) + maxUpdates - 1) / maxUpdates
+	for n := min(4, len(batch)); ; n = min(n+stride, len(batch)) {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+
+		opts.OnUpdate(stage, locate.Merge(seed, batch[:n]))
+		if n == len(batch) {
+			return nil
+		}
+	}
 }

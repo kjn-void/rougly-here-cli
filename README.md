@@ -29,7 +29,8 @@ The coordinates describe the estimated network exit. The country belongs to the 
 | Command | Effect |
 | --- | --- |
 | `./roughly-here --maps` | Print only a Google Maps URL for the estimate. Combine with `--json` to include `mapsUrl` in the result. |
-| `./roughly-here --debug` | Show probe timings and calibration details on stderr. |
+| `./roughly-here --watch` | Update the location and uncertainty radius on stderr while measurements arrive. |
+| `./roughly-here --debug` | Trace each probe round, timing recheck and search step on stderr. |
 | `./roughly-here --json` | Return a JSON object with coordinates, city, country, uncertainty and server counts. |
 | `./roughly-here --runs 2` | Keep each server's fastest reply across runs. Live starts are at least 15 seconds apart. |
 | `./roughly-here --timeout 3s` | Override the six-second timeout per request. |
@@ -39,6 +40,20 @@ The coordinates describe the estimated network exit. The country belongs to the 
 | `./roughly-here --sim Dallas --vpn Amsterdam` | Test whether the timings rule out Amsterdam. This does not detect a VPN. |
 
 Warnings and claim checks go to stderr in text mode and into the result in JSON mode. No replies, invalid arguments and malformed inputs produce a nonzero exit status.
+
+### Watch the estimate change
+
+```sh
+./roughly-here --watch
+./roughly-here --watch --json > result.json
+./roughly-here --sim Tokyo --debug
+```
+
+`--watch` starts estimating after four replies. It refreshes one line in a terminal and writes separate lines when redirected or combined with `--debug`. Only the final result goes to stdout. Early estimates can move considerably as nearby servers reply.
+
+`--debug` shows the distance limit from each server, the estimate after each round, and the best timings before and after serial rechecks. The final trace shows excluded servers, the area that satisfies the retained limits, three calibration rounds when available, and five passes that refine the coordinates.
+
+The distance table lists up to eight servers with the smallest modeled uncertainty. **Limit** is the physical upper bound including server location uncertainty. **Model** is the estimated range from timing, **Spread** its standard deviation, and **To pin** the distance from the server to the final coordinates. All distances are in kilometres.
 
 ### Replay measurements offline
 
