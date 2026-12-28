@@ -21,10 +21,12 @@ func TestHTTP(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
+
 		requests <- r
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	}))
 	defer srv.Close()
+
 	clock := httpTimer(srv.Client())
 	ctx := context.Background()
 	for range 2 {
@@ -33,6 +35,7 @@ func TestHTTP(t *testing.T) {
 			t.Fatalf("HEAD: %s %v", d, err)
 		}
 	}
+
 	a, b := <-requests, <-requests
 	if a.Method != "HEAD" || a.Header.Get("Cache-Control") != "no-store" || a.URL.Query().Get("test") != "yes" || a.URL.Query().Get("r") == b.URL.Query().Get("r") {
 		t.Fatal("expected uncached HEAD with fresh query parameter")
@@ -40,6 +43,7 @@ func TestHTTP(t *testing.T) {
 	if a.RemoteAddr != b.RemoteAddr {
 		t.Fatal("warm connection was not reused")
 	}
+
 	if _, err := clock(ctx, srv.URL+"/slow", 30*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout: %v", err)
 	}
@@ -49,6 +53,7 @@ func TestAdaptiveSampling(t *testing.T) {
 	for _, tc := range []struct{ initial, ms, calls int }{{0, 200, 3}, {0, 120, 5}, {0, 30, 8}, {100, 120, 8}, {100, 200, 5}} {
 		var minimum atomic.Int64
 		minimum.Store(int64(tc.initial) * int64(time.Millisecond))
+
 		calls := 0
 		clock := func(context.Context, string, time.Duration) (time.Duration, error) {
 			calls++
@@ -57,6 +62,7 @@ func TestAdaptiveSampling(t *testing.T) {
 			}
 			return time.Duration(tc.ms) * time.Millisecond, nil
 		}
+
 		d, err := sample(context.Background(), clock, "", time.Second, &minimum)
 		if err != nil || d != time.Duration(tc.ms)*time.Millisecond || calls != tc.calls {
 			t.Errorf("%+v: %v after %d calls, %v", tc, d, calls, err)
@@ -72,22 +78,26 @@ func TestStagedRun(t *testing.T) {
 		delays[a.URL] = time.Duration((10 + .016*a.Distance(origin.Point)) * float64(time.Millisecond))
 	}
 	clock := func(_ context.Context, url string, _ time.Duration) (time.Duration, error) { return delays[url], nil }
+
 	var log bytes.Buffer
 	opts := Options{Timeout: time.Second, Debug: &log}
 	results, err := run(context.Background(), e, opts, nil, locate.Public, clock)
 	if err != nil || len(results) != 56 {
 		t.Fatalf("got %d replies, %v\n%s", len(results), err, &log)
 	}
+
 	for _, stage := range []string{"Scouting (18", "Nearby (24", "Nearby (14", "Refining (8"} {
 		if !strings.Contains(log.String(), stage) {
 			t.Fatalf("missing stage %q", stage)
 		}
 	}
+
 	log.Reset()
 	merged, err := run(context.Background(), e, opts, results, locate.Public, clock)
 	if err != nil || len(merged) < len(results) || strings.Contains(log.String(), "Scouting") {
 		t.Fatalf("seeded run failed: %v\n%s", err, &log)
 	}
+
 	opts.All = true
 	all, err := run(context.Background(), e, opts, nil, locate.Public, clock)
 	if err != nil || len(all) != 238 {
@@ -104,6 +114,7 @@ func TestFailuresAndCancellation(t *testing.T) {
 	if _, err := run(context.Background(), e, Options{}, nil, locate.Public, fail); err == nil {
 		t.Fatal("accepted all failed samples")
 	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	clock := func(context.Context, string, time.Duration) (time.Duration, error) { cancel(); return 0, ctx.Err() }
 	if _, err := run(ctx, e, Options{}, nil, locate.Public, clock); !errors.Is(err, context.Canceled) {
@@ -114,10 +125,12 @@ func TestFailuresAndCancellation(t *testing.T) {
 func TestNearbyPrefersDifferentProviders(t *testing.T) {
 	origin := locate.Point{}
 	pool := []locate.Anchor{{ID: "a", Provider: "x"}, {ID: "b", Provider: "x"}, {ID: "c", Provider: "y"}}
+
 	got := nearby(pool, nil, origin, 3)
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
 		t.Fatalf("unexpected picks %v", got)
 	}
+
 	if len(nearby(pool, got, origin, 2)) != 0 {
 		t.Fatal("metro quota ignored")
 	}

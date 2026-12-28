@@ -35,14 +35,17 @@ func httpTimer(client *http.Client) timer {
 	return func(ctx context.Context, url string, timeout time.Duration) (time.Duration, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
+
 		req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 		if err != nil {
 			return 0, err
 		}
+
 		q := req.URL.Query()
 		q.Set("r", strconv.FormatUint(rand.Uint64(), 36))
 		req.URL.RawQuery = q.Encode()
 		req.Header.Set("Cache-Control", "no-store")
+
 		// Start after DNS, TCP and TLS, even if a server closed the warm connection.
 		// Trace hooks may run on transport goroutines.
 		start := time.Now()
@@ -51,11 +54,13 @@ func httpTimer(client *http.Client) timer {
 			GotConn:              func(httptrace.GotConnInfo) { conn.Store(int64(time.Since(start))) },
 			GotFirstResponseByte: func() { elapsed.Store(int64(time.Since(start)) - conn.Load()) },
 		}
+
 		resp, err := client.Do(req.WithContext(httptrace.WithClientTrace(ctx, trace)))
 		if err != nil {
 			return 0, err
 		}
 		resp.Body.Close()
+
 		// Any HTTP status is a reply, including a 403 or 405.
 		d := time.Duration(elapsed.Load())
 		if d <= 0 {
@@ -70,8 +75,10 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 	if _, err := clock(ctx, url, timeout); err != nil {
 		return 0, err
 	}
+
 	fastest := time.Duration(minimum.Load())
 	near, far := max(80*time.Millisecond, fastest+50*time.Millisecond), max(180*time.Millisecond, fastest+150*time.Millisecond)
+
 	var best time.Duration
 	var lastErr error
 	count := 4
@@ -81,9 +88,11 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 			lastErr = err
 			continue
 		}
+
 		if d > 0 && (best == 0 || d < best) {
 			best = d
 		}
+
 		if i == 1 && best > far {
 			break
 		}
@@ -91,17 +100,20 @@ func sample(ctx context.Context, clock timer, url string, timeout time.Duration,
 			count = 7
 		}
 	}
+
 	if best == 0 {
 		if lastErr == nil {
 			lastErr = errors.New("no valid samples")
 		}
 		return 0, lastErr
 	}
+
 	for old := minimum.Load(); old == 0 || int64(best) < old; old = minimum.Load() {
 		if minimum.CompareAndSwap(old, int64(best)) {
 			break
 		}
 	}
+
 	return best, nil
 }
 
@@ -115,6 +127,7 @@ func Run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConns = len(locate.Public)
 	defer transport.CloseIdleConnections()
+
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return run(ctx, e, opts, seed, locate.Public, httpTimer(client))
 }
@@ -127,14 +140,17 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			minimum.Store(d)
 		}
 	}
+
 	results := slices.Clone(seed)
 	remaining := slices.Clone(anchors)
 	var answered []locate.Anchor
+
 	ask := func(stage string, batch []locate.Anchor) {
 		if len(batch) == 0 || ctx.Err() != nil {
 			return
 		}
 		opts.log("%s (%d servers)", stage, len(batch))
+
 		// Batch can alias remaining, so enqueue before filtering.
 		jobs := make(chan locate.Anchor, len(batch))
 		asked := make(map[string]bool, len(batch))
@@ -144,11 +160,13 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 		}
 		close(jobs)
 		remaining = slices.DeleteFunc(remaining, func(a locate.Anchor) bool { return asked[a.ID] })
+
 		type reply struct {
 			ping locate.Ping
 			err  error
 		}
 		replies := make(chan reply)
+
 		var wg sync.WaitGroup
 		for range min(6, len(batch)) {
 			wg.Add(1)
@@ -158,15 +176,18 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 					if ctx.Err() != nil {
 						return
 					}
+
 					d, err := sample(ctx, clock, a.URL, opts.Timeout, &minimum)
 					replies <- reply{measured(a, d), err}
 				}
 			}()
 		}
+
 		go func() {
 			wg.Wait()
 			close(replies)
 		}()
+
 		var fresh []locate.Ping
 		for reply := range replies {
 			p := reply.ping
@@ -174,15 +195,18 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 				opts.log("  %s failed (%v)", p.Anchor.ID, reply.err)
 				continue
 			}
+
 			answered = append(answered, p.Anchor)
 			fresh = append(fresh, p)
 			opts.log("  %s %.2f ms", p.Anchor.ID, p.RTT)
 		}
 		results = locate.Merge(results, fresh)
 	}
+
 	if len(seed) < 4 || opts.All {
 		ask("Scouting", spread(remaining, 18))
 	}
+
 	if opts.All {
 		ask("Remaining endpoints", remaining)
 	} else {
@@ -190,16 +214,19 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			if len(results) == 0 || len(remaining) == 0 || ctx.Err() != nil {
 				break
 			}
+
 			est := e.Estimate(results)
 			ask("Nearby", nearby(remaining, answered, est.Center, n))
 		}
 	}
+
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if len(answered) == 0 {
 		return nil, errors.New("no servers replied")
 	}
+
 	// Re-time the most useful endpoints serially to reduce self-induced queuing.
 	pool := refinePool(e.Estimate(results))
 	opts.log("Refining (%d servers)", len(pool))
@@ -209,6 +236,7 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+
 			d, err := clock(ctx, p.Anchor.URL, timeout)
 			if err != nil {
 				break
@@ -218,5 +246,6 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 			}
 		}
 	}
+
 	return locate.Merge(results, pool), ctx.Err()
 }

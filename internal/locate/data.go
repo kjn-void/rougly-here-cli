@@ -15,9 +15,11 @@ func readData[T any](name string) T {
 	if err != nil {
 		panic(err)
 	}
+
 	if err = json.Unmarshal(b, &data); err != nil {
 		panic(err)
 	}
+
 	return data
 }
 
@@ -35,6 +37,7 @@ type lights struct {
 
 func loadLights() lights {
 	grid := readData[lights]("people")
+
 	if grid.Encoding == "rle0" {
 		pixels := make([]byte, 0, grid.W*grid.H)
 		for i := 0; i < len(grid.Data); i++ {
@@ -47,6 +50,7 @@ func loadLights() lights {
 		}
 		grid.Data = pixels
 	}
+
 	if len(grid.Data) != grid.W*grid.H {
 		panic("invalid people grid")
 	}
@@ -59,9 +63,11 @@ func (g lights) brightness(p Point) float64 {
 	y := clamp((90-p.Lat)/180*float64(g.H)-.5, 0, float64(g.H-1))
 	x0, y0 := int(math.Floor(x)), int(y)
 	tx, ty := x-float64(x0), y-float64(y0)
+
 	row := func(i int) float64 {
 		a, b := (x0+g.W)%g.W, (x0+1+g.W)%g.W
 		return float64(g.Data[i*g.W+a])*(1-tx) + float64(g.Data[i*g.W+b])*tx
 	}
+
 	return (row(y0)*(1-ty) + row(min(g.H-1, y0+1))*ty) / 255
 }

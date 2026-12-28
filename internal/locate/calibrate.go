@@ -44,9 +44,11 @@ func newModel(obs observations) *model {
 		minRTT:  math.Inf(1),
 		kMin:    minInflation,
 	}
+
 	for i, r := range obs {
 		m.minRTT = min(m.minRTT, r.perTrip())
 		m.samples[i] = sample{rtt: r.perTrip(), trust: 1}
+
 		for j := i; j < n; j++ {
 			d := arc(r.pos.dot(obs[j].pos))
 			if d < 3.5*150 {
@@ -55,6 +57,7 @@ func newModel(obs observations) *model {
 			}
 		}
 	}
+
 	return m
 }
 
@@ -65,21 +68,25 @@ func (m *model) reweight(fit regression) {
 	if fit.k > 0 {
 		quad = .005 * clamp((30-max(0, m.minRTT-fit.delay))/15, 0, 1)
 	}
+
 	pos := fit.p.unit()
 	for i, r := range m.obs {
 		s := &m.samples[i]
 		tr := max(0, s.rtt-fit.delay)
+
 		noise := r.NoiseMs
 		if noise == 0 {
 			noise = 2
 		}
 		s.noise = math.Hypot(noise+.2*tr+quad*tr*tr, uncertainty(r.Anchor))
+
 		if fit.k > 0 {
 			tt := travel(arc(pos.dot(r.pos)), m.excess[i])
 			late := (s.rtt - fit.delay - fit.k*tt) / (s.noise * s.cluster)
 			s.trust = 1 / (1 + square(max(0, late)))
 		}
 	}
+
 	m.syy = 0
 	for i := range m.samples {
 		s := &m.samples[i]
@@ -87,6 +94,7 @@ func (m *model) reweight(fit regression) {
 		for j := range m.samples {
 			neighbors += float64(m.kernel[i*len(m.samples)+j]) * m.samples[j].trust
 		}
+
 		s.cluster = math.Pow(max(1, neighbors), .25)
 		s.weight = s.trust / square(s.noise*s.cluster)
 		m.syy += s.weight * s.rtt * s.rtt
@@ -99,6 +107,7 @@ func (m *model) detours(net *network, p Point) {
 	if !net.coast.land(p) {
 		return
 	}
+
 	route := net.routes(p)
 	origin := p.unit()
 	sum, count := 0., 0
@@ -109,12 +118,14 @@ func (m *model) detours(net *network, p Point) {
 			m.excess[i] = -1
 			continue
 		}
+
 		if path.cable && d >= 400 {
 			m.excess[i] = clamp(path.km-d, 0, .85*d)
 			sum += m.excess[i] / d
 			count++
 		}
 	}
+
 	// Missing crossings get the average mapped ocean detour, capped at 18%.
 	neutral := min(.18, sum/float64(max(1, count)))
 	weights, detour := 0., 0.
@@ -123,10 +134,12 @@ func (m *model) detours(net *network, p Point) {
 		if m.excess[i] < 0 {
 			m.excess[i] = neutral * d
 		}
+
 		w := m.samples[i].weight
 		weights += w
 		detour += w * (1 + m.excess[i]/d)
 	}
+
 	m.kMin = max(1.05, minInflation/max(1, detour/weights))
 }
 
@@ -135,11 +148,13 @@ func (m *model) detours(net *network, p Point) {
 func (m *model) fit(v vector) (delay, k, cost float64) {
 	var sw, sx, sy, sxx, sxy float64
 	room := math.Inf(1)
+
 	for i := range m.obs {
 		r := &m.obs[i]
 		d := arc(v.dot(r.pos))
 		x := travel(d, m.excess[i])
 		w, y := m.samples[i].weight, m.samples[i].rtt
+
 		sw += w
 		sx += w * x
 		sy += w * y
@@ -148,14 +163,17 @@ func (m *model) fit(v vector) (delay, k, cost float64) {
 		room = min(room, y-physical(d, r.Anchor))
 	}
 	room = max(0, room)
+
 	xx, xy := sxx+ridge, sxy+ridge*ridgeTarget
 	k = clamp((xy-sx*sy/sw)/(xx-sx*sx/sw), m.kMin, 2.2)
 	free := (sy - k*sx) / sw
 	delay = clamp(free, 0, room)
+
 	if delay != free {
 		k = clamp((xy-delay*sx)/xx, m.kMin, 2.2)
 		delay = clamp((sy-k*sx)/sw, 0, room)
 	}
+
 	cost = m.syy - 2*k*sxy + k*k*sxx
 	cost += -2*delay*sy + delay*delay*sw + 2*delay*k*sx
 	cost += ridge * square(k-ridgeTarget)
@@ -165,6 +183,7 @@ func (m *model) fit(v vector) (delay, k, cost float64) {
 func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regression, float64) {
 	m := newModel(obs)
 	m.reweight(regression{})
+
 	best := regression{cost: math.Inf(1), excess: m.excess}
 	consider := func(p Point, v vector, bonus float64) {
 		delay, k, cost := m.fit(v)
@@ -173,12 +192,14 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 			best.p, best.delay, best.k, best.cost = p, delay, k, cost
 		}
 	}
+
 	if len(cells) == 0 {
 		consider(seed, seed.unit(), 0)
 	}
 	for _, c := range cells {
 		consider(c.Point, c.v, 0)
 	}
+
 	// Freeze the prior at the raw solution so fitting delay can't pull an
 	// offshore estimate onto land merely by changing the prior strength.
 	scale := 1.
@@ -187,12 +208,14 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 			scale = clamp((55-max(0, m.minRTT-best.delay))/15, 0, 1)
 		}
 	}
+
 	if scale > 0 && len(cells) > 0 {
 		best.cost = math.Inf(1)
 		for _, c := range cells {
 			consider(c.Point, c.v, scale*c.prior)
 		}
 	}
+
 	var routed Point
 	visit := func(p Point) {
 		v := p.unit()
@@ -200,6 +223,7 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 			consider(p, v, scale*e.prior(p))
 		}
 	}
+
 	for round := range 3 {
 		best.cost = math.Inf(1)
 		if round > 0 {
@@ -210,9 +234,11 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 			}
 			neighborhood(best.p, 1, 6, visit)
 		}
+
 		neighborhood(best.p, .4, 5, visit)
 		neighborhood(best.p, .08, 5, visit)
 	}
+
 	m.reweight(best)
 	perKm := best.k * msPerKm
 	for i, s := range m.samples {
@@ -222,9 +248,11 @@ func (e *Estimator) calibrate(obs observations, cells []cell, seed Point) (regre
 			slope = 1 + nearExtra
 			likely = path / slope
 		}
+
 		obs[i].LikelyKm = min(obs[i].MaxKm, likely)
 		obs[i].SigmaKm = s.noise * s.cluster / perKm / slope / math.Sqrt(s.trust)
 		obs[i].invSigma = 1 / obs[i].SigmaKm
 	}
+
 	return best, scale
 }

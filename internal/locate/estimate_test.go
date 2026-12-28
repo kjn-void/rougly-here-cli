@@ -8,6 +8,7 @@ import (
 // Recorded with the original TypeScript simulator (seed 1), cable graph and lights enabled.
 func TestReference(t *testing.T) {
 	e := New()
+
 	for _, tc := range []struct {
 		name, city                         string
 		lon, lat, radius, delay, inflation float64
@@ -28,6 +29,7 @@ func TestReference(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _ := FindCity(tc.name)
 			got := e.Estimate(Simulate(c.Point, 1))
+
 			if got.NearestCity.Name != tc.city ||
 				got.Center.Distance(Point{tc.lat, tc.lon}) > .01 ||
 				math.Abs(got.RadiusKm-tc.radius) > .01 ||
@@ -45,11 +47,13 @@ func TestPhysicalBounds(t *testing.T) {
 			t.Errorf("simulation ruled out %s", c.Name)
 		}
 	}
+
 	for _, ms := range []float64{-1, math.Inf(1), math.NaN()} {
 		if p := Measure(Anchor{}, ms); p.RTT != 0 || p.MaxKm != 0 {
 			t.Errorf("bad timing accepted: %+v", p)
 		}
 	}
+
 	a := Anchor{Uncertainty: 20, RoundTrips: 3}
 	p := Measure(a, 30)
 	if math.Abs(p.MaxKm-3098) > .001 || p.LikelyKm >= Measure(Anchor{}, 30).LikelyKm {
@@ -65,6 +69,7 @@ func TestSmallIntersection(t *testing.T) {
 			pings[i] = Measure(p.Anchor, .5)
 		}
 	}
+
 	est := New().Estimate(pings)
 	if est.Center.Distance(c.Point) > 52 || est.Inflation == 0 || est.FeasibleAreaKm2 == 0 {
 		t.Errorf("missed small feasible region: %+v", est.Center)
@@ -77,9 +82,11 @@ func TestContradictory(t *testing.T) {
 	if est := e.Estimate([]Ping{a, b}); est.FeasibleAreaKm2 != 0 || math.IsNaN(est.RadiusKm) {
 		t.Fatal("contradictory measurements should be infeasible")
 	}
+
 	c, _ := FindCity("Dallas")
 	pings := Simulate(c.Point, 7)
 	bad := Measure(Anchor{ID: "bad", Point: Point{26.85, 80.94}, Uncertainty: 30}, 4)
+
 	est := e.Estimate(append(pings, bad))
 	if len(est.Calibrated) != len(pings) || est.Center.Distance(c.Point) > 300 {
 		t.Fatalf("outlier moved estimate to %+v", est.Center)
@@ -91,23 +98,28 @@ func TestEarlyOutlier(t *testing.T) {
 	c, _ := FindCity("Chicago")
 	rng := mulberry32(101)
 	var pings []Ping
+
 	for _, a := range Public {
 		d := a.Distance(c.Point)
 		k := 1.2 + rng()*.35
 		roll, extra := rng(), rng()
 		ms := 12 + travel(d, 0)*k + min(rng(), rng(), rng(), rng())*4
+
 		if d > 800 && roll < .08 {
 			ms += 40 + extra*200
 		}
 		if a.ID == "aws-eu-west-2" {
 			ms = 65
 		}
+
 		pings = append(pings, Measure(a, math.Round(ms*10)/10))
 	}
+
 	est := New().Estimate(pings)
 	if est.Center.Distance(c.Point) > 100 || len(est.Calibrated) != len(pings)-1 {
 		t.Fatalf("unexpected fit %+v with %d anchors", est.Center, len(est.Calibrated))
 	}
+
 	for _, p := range est.Calibrated {
 		if p.Anchor.ID == "aws-eu-west-2" {
 			t.Fatal("implausibly fast London endpoint was retained")
@@ -119,6 +131,7 @@ func TestRouting(t *testing.T) {
 	n := loadNetwork()
 	chicago := Point{41.88, -87.63}
 	route := n.routes(chicago)
+
 	for _, tc := range []struct {
 		p     Point
 		cable bool
@@ -130,6 +143,7 @@ func TestRouting(t *testing.T) {
 			t.Errorf("route to %+v: %+v, found %t", tc.p, r, ok)
 		}
 	}
+
 	if _, ok := n.routes(Point{35, -40})(chicago); ok {
 		t.Error("route from open sea")
 	}

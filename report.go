@@ -50,9 +50,11 @@ func newReport(est locate.Estimate, results []locate.Ping, truth *locate.Point, 
 		RadiusKm: est.RadiusKm, NearestCityKm: est.NearestCityKm, ReachKm: min(locate.MaxDistance, est.RadiusKm+est.NearestCityKm),
 		Servers: len(results), Used: len(est.Calibrated), Inflation: est.Inflation,
 	}
+
 	if est.Inflation > 0 {
 		r.OverheadMs = &est.OverheadMs
 	}
+
 	switch {
 	case est.FeasibleAreaKm2 == 0:
 		r.Warning = "measurements have no common physical location"
@@ -61,20 +63,24 @@ func newReport(est locate.Estimate, results []locate.Ping, truth *locate.Point, 
 	case est.OverheadMs >= 30:
 		r.Warning = "high local delay, the estimate may locate a distant network exit"
 	}
+
 	if truth != nil {
 		d := truth.Distance(est.Center)
 		r.ErrorKm = &d
 	}
+
 	if claim.Name != "" {
 		v := locate.CheckClaim(claim, est.Calibrated)
 		r.VPN = &v
 	}
+
 	if debug {
 		for _, p := range results {
 			a := p.Anchor
 			r.Run = append(r.Run, row{ID: a.ID, Lat: &a.Lat, Lon: &a.Lon, U: a.Uncertainty, RTT: p.RTT, Noise: p.NoiseMs, Trips: a.RoundTrips})
 		}
 	}
+
 	return r
 }
 
@@ -93,14 +99,17 @@ func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 			fmt.Fprintf(stderr, "Distance from reference %.1f km\n", *r.ErrorKm)
 		}
 	}
+
 	if asJSON {
 		encoder := json.NewEncoder(out)
 		encoder.SetEscapeHTML(false) // Keep the Maps URL directly copyable.
 		return encoder.Encode(r)
 	}
+
 	if r.Warning != "" {
 		fmt.Fprintln(stderr, "warning:", r.Warning)
 	}
+
 	if v := r.VPN; v != nil {
 		if v.RuledOut {
 			fmt.Fprintf(stderr, "%s ruled out by %.1f km\n", v.Claim.Name, v.ExcessKm)
@@ -108,10 +117,12 @@ func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 			fmt.Fprintf(stderr, "%s is consistent with the physical limits\n", v.Claim.Name)
 		}
 	}
+
 	if r.MapsURL != "" {
 		_, err := fmt.Fprintln(out, r.MapsURL)
 		return err
 	}
+
 	_, err := fmt.Fprintf(out, "%.5f, %.5f, %s, %s\n", r.Latitude, r.Longitude, r.Country, r.City)
 	return err
 }
@@ -125,6 +136,7 @@ func readRun(path string, in io.Reader) ([]locate.Ping, *locate.Point, error) {
 		defer f.Close()
 		in = f
 	}
+
 	const maxBytes = 4 << 20
 	data, err := io.ReadAll(io.LimitReader(in, maxBytes+1))
 	if err != nil {
@@ -133,10 +145,12 @@ func readRun(path string, in io.Reader) ([]locate.Ping, *locate.Point, error) {
 	if len(data) > maxBytes {
 		return nil, nil, errors.New("measurement file exceeds 4 MiB")
 	}
+
 	var obj struct {
 		Run   []row         `json:"run"`
 		Truth *locate.Point `json:"truth"`
 	}
+
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
 		err = json.Unmarshal(data, &obj.Run)
 	} else {
@@ -145,6 +159,7 @@ func readRun(path string, in io.Reader) ([]locate.Ping, *locate.Point, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading measurements: %w", err)
 	}
+
 	if len(obj.Run) == 0 {
 		return nil, nil, errors.New("no measurements (use a browser export or --json --debug output)")
 	}
@@ -154,15 +169,18 @@ func readRun(path string, in io.Reader) ([]locate.Ping, *locate.Point, error) {
 	if t := obj.Truth; t != nil && (math.Abs(t.Lat) > 90 || math.Abs(t.Lon) > 180) {
 		return nil, nil, errors.New("invalid truth coordinates")
 	}
+
 	results := make([]locate.Ping, len(obj.Run))
 	for i, x := range obj.Run {
 		if x.ID == "" || x.Lat == nil || x.Lon == nil || math.Abs(*x.Lat) > 90 || math.Abs(*x.Lon) > 180 ||
 			x.RTT <= 0 || x.RTT > 3600000 || x.U < 0 || x.U > locate.MaxDistance || x.Noise < 0 || x.Noise > 3600000 || x.Trips < 0 {
 			return nil, nil, fmt.Errorf("invalid measurement at row %d", i+1)
 		}
+
 		a := locate.Anchor{ID: x.ID, Point: locate.Point{Lat: *x.Lat, Lon: *x.Lon}, Uncertainty: x.U, RoundTrips: x.Trips}
 		results[i] = locate.Measure(a, x.RTT)
 		results[i].NoiseMs = x.Noise
 	}
+
 	return locate.Merge(nil, results), obj.Truth, nil
 }

@@ -27,9 +27,11 @@ type cell struct {
 
 func New() *Estimator {
 	e := &Estimator{net: loadNetwork(), lights: loadLights(), grid: make([]cell, 0, 90*180)}
+
 	for lat := -89.; lat < 90; lat += 2 {
 		for lon := -179.; lon < 180; lon += 2 {
 			p := Point{lat, lon}
+
 			// Give a coarse cell credit for a town anywhere inside it.
 			best := 0.
 			for a := -.75; a <= .75; a += .5 {
@@ -37,9 +39,11 @@ func New() *Estimator {
 					best = max(best, e.prior(Point{lat + a, lon + b}))
 				}
 			}
+
 			e.grid = append(e.grid, cell{p, p.unit(), float64(float32(best)), square(2*kmPerDegree) * math.Cos(lat*degree)})
 		}
 	}
+
 	return e
 }
 
@@ -68,6 +72,7 @@ func prepare(results []Ping) observations {
 		}
 		obs[i] = observation{r, r.Anchor.unit(), limit, 1 / r.SigmaKm}
 	}
+
 	return obs
 }
 
@@ -77,6 +82,7 @@ func (obs observations) feasible(v vector) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -88,6 +94,7 @@ func (obs observations) evaluate(v vector) (logL, violation float64) {
 		violation += max(0, d-r.MaxKm)
 		sum += square((d - r.LikelyKm) * r.invSigma)
 	}
+
 	return -.5 * sum, violation
 }
 
@@ -102,6 +109,7 @@ func neighborhood(center Point, step float64, n int, visit func(Point)) {
 
 func refine(start Point, passes, n int, score func(Point) float64) (Point, float64) {
 	p, best, step := start, score(start), 2.
+
 	for range passes {
 		step /= 5
 		neighborhood(p, step, n, func(q Point) {
@@ -110,6 +118,7 @@ func refine(start Point, passes, n int, score func(Point) float64) (Point, float
 			}
 		})
 	}
+
 	p.Lon = wrapLon(p.Lon)
 	return p, best
 }
@@ -122,6 +131,7 @@ func (e *Estimator) seed(obs observations) (Point, bool) {
 			start, best = c.Point, v
 		}
 	}
+
 	p, score := refine(start, 5, 6, func(q Point) float64 { _, v := obs.evaluate(q.unit()); return -v })
 	if score == 0 {
 		return p, true
@@ -136,6 +146,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 		city, d := nearest(Point{})
 		return Estimate{NearestCity: city, NearestCityKm: d, RadiusKm: MaxDistance, FeasibleAreaKm2: 4 * math.Pi * earth * earth}
 	}
+
 	obs := prepare(results)
 	var cells []cell
 	for i := range e.grid {
@@ -144,6 +155,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			cells = append(cells, *c)
 		}
 	}
+
 	var start Point
 	possible := len(cells) > 0
 	if !possible {
@@ -154,19 +166,23 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			}
 		}
 	}
+
 	var fit regression
 	scale := 1.
 	if possible && len(obs) >= 4 {
 		fit, scale = e.calibrate(obs, cells, start)
 	}
+
 	// Find both the posterior mode (reported location) and the raw maximum
 	// likelihood (used to size the confidence region without the prior).
 	scores := make([]float64, len(cells))
 	ranked, peak := math.Inf(-1), math.Inf(-1)
 	var raw Point
+
 	for i, c := range cells {
 		l, _ := obs.evaluate(c.v)
 		scores[i] = l
+
 		if l > peak {
 			raw, peak = c.Point, l
 		}
@@ -174,6 +190,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			start, ranked = c.Point, s
 		}
 	}
+
 	center, _ := refine(start, 5, 6, func(q Point) float64 {
 		l, v := obs.evaluate(q.unit())
 		if v > 0 {
@@ -181,6 +198,7 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 		}
 		return l + scale*e.prior(q)
 	})
+
 	peak, violation := obs.evaluate(center.unit())
 	possible = violation == 0
 	if prune && possible && len(obs) >= 8 && fit.k > 0 {
@@ -188,11 +206,13 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			return *clean
 		}
 	}
+
 	mle := center
 	if possible {
 		if len(cells) == 0 {
 			raw = center
 		}
+
 		p, l := refine(raw, 3, 3, func(q Point) float64 {
 			l, v := obs.evaluate(q.unit())
 			if v > 0 {
@@ -200,10 +220,12 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 			}
 			return l
 		})
+
 		if l >= peak {
 			mle, peak = p, l
 		}
 	}
+
 	city, d := nearest(center)
 	est := Estimate{
 		Center:        center,
@@ -214,9 +236,11 @@ func (e *Estimator) solve(results []Ping, prune bool) Estimate {
 		Inflation:     fit.k,
 		Calibrated:    make([]Ping, len(obs)),
 	}
+
 	for i, r := range obs {
 		est.Calibrated[i] = r.Ping
 	}
+
 	est.measureArea(obs, mle, cells, scores, possible)
 	return est
 }

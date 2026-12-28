@@ -30,18 +30,22 @@ func TestCLI(t *testing.T) {
 
 func TestMaps(t *testing.T) {
 	const want = "https://www.google.com/maps/search/?api=1&query=32.74976%2C-97.25004"
+
 	var out, stderr bytes.Buffer
 	args := []string{"--sim", "Dallas", "--maps"}
+
 	if err := run(context.Background(), args, nil, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
 	if out.String() != want+"\n" || stderr.Len() != 0 {
 		t.Fatalf("got %q stderr %q", out.String(), stderr.String())
 	}
+
 	out.Reset()
 	if err := run(context.Background(), append(args, "--json"), nil, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
+
 	var result struct {
 		MapsURL string `json:"mapsUrl"`
 	}
@@ -56,6 +60,7 @@ func TestReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var r report
 	if err = json.Unmarshal(out.Bytes(), &r); err != nil {
 		t.Fatal(err)
@@ -63,11 +68,13 @@ func TestReplay(t *testing.T) {
 	if len(r.Run) != 40 || r.VPN == nil || !r.VPN.RuledOut || r.ErrorKm == nil {
 		t.Fatal("missing measurements, claim check or reference distance")
 	}
+
 	var again bytes.Buffer
 	err = run(context.Background(), []string{"--input", "-", "--json"}, &out, &again, &stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var replay report
 	if err = json.Unmarshal(again.Bytes(), &replay); err != nil {
 		t.Fatal(err)
@@ -79,6 +86,7 @@ func TestReplay(t *testing.T) {
 
 func TestBrowserExport(t *testing.T) {
 	const rows = `[{"id":"a","lat":0,"lon":-5,"u":15,"rtt":20},{"id":"a","lat":0,"lon":-5,"u":15,"rtt":12}]`
+
 	for _, s := range []string{rows, `{"truth":{"lat":1,"lon":-5},"run":` + rows + `}`} {
 		got, truth, err := readRun("-", strings.NewReader(s))
 		if err != nil || len(got) != 1 || got[0].RTT != 12 || got[0].Anchor.Uncertainty != 15 || (truth != nil) != (s != rows) {
@@ -104,14 +112,17 @@ func TestLiveCLI(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
+
 	saved := locate.Public
 	defer func() { locate.Public = saved }()
 	tokyo, _ := locate.FindCity("Tokyo")
 	locate.Public = []locate.Anchor{{ID: "test", URL: srv.URL, Point: tokyo.Point, Uncertainty: 20}}
+
 	var out, stderr bytes.Buffer
 	if err := run(context.Background(), nil, nil, &out, &stderr); err != nil {
 		t.Fatal(err)
 	}
+
 	if !strings.HasSuffix(out.String(), ", Japan, Tokyo\n") || !strings.Contains(stderr.String(), "too few replies") || requests.Load() != 12 {
 		t.Fatalf("got %q stderr %q requests %d", out.String(), stderr.String(), requests.Load())
 	}

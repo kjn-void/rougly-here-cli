@@ -31,33 +31,39 @@ func spread(anchors []locate.Anchor, n int) []locate.Anchor {
 	if len(pool) < n {
 		pool = slices.Clone(anchors)
 	}
+
 	rand.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 	tight := func(i int) bool { return pool[i].Uncertainty <= 100 }
 	sort.SliceStable(pool, func(i, j int) bool { return tight(i) && !tight(j) })
 	if len(pool) <= n {
 		return pool
 	}
+
 	picked := make([]locate.Anchor, 0, n)
 	gap := make([]float64, len(pool))
 	for i := range gap {
 		gap[i] = math.Inf(1)
 	}
+
 	best := 0
 	for len(picked) < n {
 		a := pool[best]
 		picked = append(picked, a)
 		gap[best] = -1
+
 		best = -1
 		for i, b := range pool {
 			if gap[i] < 0 {
 				continue
 			}
+
 			gap[i] = min(gap[i], a.Distance(b.Point))
 			if best < 0 || gap[i] > gap[best]+150 || math.Abs(gap[i]-gap[best]) <= 150 && tight(i) && !tight(best) {
 				best = i
 			}
 		}
 	}
+
 	return picked
 }
 
@@ -66,6 +72,7 @@ func nearby(remaining, answered []locate.Anchor, center locate.Point, n int) []l
 		a            locate.Anchor
 		bucket, dist float64
 	}
+
 	pool := make([]candidate, len(remaining))
 	for i, a := range remaining {
 		d := a.Distance(center)
@@ -75,6 +82,7 @@ func nearby(remaining, answered []locate.Anchor, center locate.Point, n int) []l
 		}
 		pool[i] = candidate{a, bucket, d}
 	}
+
 	slices.SortFunc(pool, func(a, b candidate) int {
 		return cmp.Or(
 			cmp.Compare(a.bucket, b.bucket),
@@ -83,6 +91,7 @@ func nearby(remaining, answered []locate.Anchor, center locate.Point, n int) []l
 			cmp.Compare(a.a.ID, b.a.ID),
 		)
 	})
+
 	taken := slices.Clone(answered)
 	// First fill slots with different providers, then relax provider diversity.
 	for pass := range 2 {
@@ -90,6 +99,7 @@ func nearby(remaining, answered []locate.Anchor, center locate.Point, n int) []l
 			if len(taken)-len(answered) >= n {
 				break
 			}
+
 			here, duplicate := 0, false
 			for _, a := range taken {
 				if a.Distance(c.a.Point) < samePlaceKm {
@@ -99,17 +109,20 @@ func nearby(remaining, answered []locate.Anchor, center locate.Point, n int) []l
 					}
 				}
 			}
+
 			if here < 2 && !duplicate {
 				taken = append(taken, c.a)
 			}
 		}
 	}
+
 	return taken[len(answered):]
 }
 
 func refinePool(est locate.Estimate) []locate.Ping {
 	pool := slices.Clone(est.Calibrated)
 	var picked []locate.Ping
+
 	take := func(candidates []locate.Ping, limit int, distinct bool) {
 		for _, r := range candidates {
 			if len(picked) >= limit {
@@ -120,16 +133,20 @@ func refinePool(est locate.Estimate) []locate.Ping {
 			}) {
 				continue
 			}
+
 			picked = append(picked, r)
 		}
 	}
+
 	sort.SliceStable(pool, func(i, j int) bool { return pool[i].RTT < pool[j].RTT })
 	take(pool, 4, true)
+
 	byDist := slices.Clone(pool)
 	sort.SliceStable(byDist, func(i, j int) bool {
 		return byDist[i].Anchor.Distance(est.Center) < byDist[j].Anchor.Distance(est.Center)
 	})
 	take(byDist, 8, true)
+
 	take(pool, 8, false)
 	return picked
 }

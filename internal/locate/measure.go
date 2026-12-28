@@ -29,13 +29,16 @@ func Measure(a Anchor, ms float64) Ping {
 	if !(ms > 0) || math.IsInf(ms, 0) {
 		ms = 0
 	}
+
 	p := Ping{Anchor: a, RTT: ms, MaxKm: min(MaxDistance, ms/2*FibreLimit+a.Uncertainty)}
+
 	// Only the soft estimate discounts multiple trips. The hard bound uses the whole RTT.
 	p.LikelyKm = clamp((p.perTrip()-6)/msPerKm/1.5, 0, p.MaxKm)
 	p.SigmaKm = 150 + .25*p.LikelyKm
 	if a.RoundTrips > 1 {
 		p.SigmaKm *= 1.6
 	}
+
 	return p
 }
 
@@ -45,10 +48,12 @@ func Merge(prev, next []Ping) []Ping {
 	for i, r := range prev {
 		byID[r.Anchor.ID] = i
 	}
+
 	for _, r := range next {
 		if !(r.RTT > 0) || math.IsInf(r.RTT, 0) {
 			continue
 		}
+
 		i, ok := byID[r.Anchor.ID]
 		if !ok {
 			byID[r.Anchor.ID] = len(out)
@@ -57,6 +62,7 @@ func Merge(prev, next []Ping) []Ping {
 			out[i] = r
 		}
 	}
+
 	return out
 }
 
@@ -78,12 +84,14 @@ func Simulate(origin Point, seed uint32) []Ping {
 		j := int(rng() * float64(i+1))
 		order[i], order[j] = order[j], order[i]
 	}
+
 	out := make([]Ping, len(order))
 	for i, a := range order {
 		inflation := 1.6 * (.8 + .5*rng())
 		ms := 2*origin.Distance(a.Point)*inflation/200 + 8 + 1 + 3*rng()
 		out[i] = Measure(a, ms)
 	}
+
 	return out
 }
 
@@ -98,6 +106,7 @@ func CheckClaim(claim City, results []Ping) Verdict {
 	for _, r := range results {
 		v.ExcessKm = max(v.ExcessKm, claim.Distance(r.Anchor.Point)-r.MaxKm)
 	}
+
 	v.RuledOut = v.ExcessKm > 0
 	return v
 }

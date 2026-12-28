@@ -31,17 +31,20 @@ func FindCity(name string) (City, bool) {
 			return c, true
 		}
 	}
+
 	return City{}, false
 }
 
 func nearest(p Point) (City, float64) {
 	var city City
 	km := math.Inf(1)
+
 	for _, c := range Cities {
 		if d := p.Distance(c.Point); d < km {
 			city, km = c, d
 		}
 	}
+
 	return city, km
 }
 
@@ -78,6 +81,7 @@ func wrap(lat, lon float64) Point {
 	} else if lat < -90 {
 		lat, lon = -180-lat, lon+180
 	}
+
 	return Point{lat, wrapLon(lon)}
 }
 
