@@ -15,10 +15,10 @@ import (
 
 func TestCLI(t *testing.T) {
 	for _, tc := range []struct{ sim, want string }{
-		{"Tokyo", "36.21408, 139.75003, Japan, Tokyo\n"},
-		{"dallas", "32.74976, -97.25004, United States, Dallas\n"},
-		{"Sydney", "-33.75008, 151.24948, Australia, Sydney\n"},
-		{"Paris", "50.25056, 3.24996, France, Lille\n"},
+		{"Tokyo", "36.2141° N, 139.7500° E, Japan, Tokyo\n"},
+		{"dallas", "32.7498° N, 97.2500° W, United States, Dallas\n"},
+		{"Sydney", "33.7501° S, 151.2495° E, Australia, Sydney\n"},
+		{"Paris", "50.2506° N, 3.2500° E, France, Lille\n"},
 	} {
 		var out, stderr bytes.Buffer
 		err := run(context.Background(), []string{"--sim", tc.sim}, nil, &out, &stderr)
@@ -160,8 +160,9 @@ func TestWatchAndDebug(t *testing.T) {
 		t.Fatalf("invalid result on stdout: %v", err)
 	}
 
-	for _, want := range []string{"Simulation  4 servers", "Simulation  40 servers  36.21408, 139.75003",
-		"Physical overlap", "Fit 3", "Pass 5", "Most precise distance estimates", "Jitter (ms)", "Final estimate"} {
+	for _, want := range []string{"Simulation  4 servers", "Simulation  40 servers  36.2141° N, 139.7500° E",
+		"Physical overlap", "Fit 3", "Pass 5", "Most precise distance estimates", "Jitter (ms)",
+		"Final estimate  36.2141° N, 139.7500° E"} {
 		if !strings.Contains(diagnostics.String(), want) {
 			t.Errorf("missing %q in diagnostics", want)
 		}

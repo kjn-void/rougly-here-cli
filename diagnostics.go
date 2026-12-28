@@ -39,8 +39,8 @@ func watchEstimates(out io.Writer, e *locate.Estimator, debug bool) (update func
 			return
 		}
 
-		fmt.Fprintf(out, "%s%s  %d servers  %.5f, %.5f  %s, %s  radius %.1f km%s",
-			prefix, stage, len(results), est.Center.Lat, est.Center.Lon,
+		fmt.Fprintf(out, "%s%s  %d servers  %s  %s, %s  radius %.1f km%s",
+			prefix, stage, len(results), est.Center.Coordinates(),
 			est.NearestCity.Name, est.NearestCity.Country, est.RadiusKm, suffix)
 	}
 
@@ -75,22 +75,22 @@ func showSearch(w io.Writer, est locate.Estimate, results []locate.Ping) {
 
 	if est.Inflation > 0 {
 		for i, step := range trace.Calibration {
-			fmt.Fprintf(w, "  Fit %d    %10.5f, %10.5f  local delay %.2f ms  route inflation %.3f\n",
-				i+1, step.Center.Lat, step.Center.Lon, step.DelayMs, step.Inflation)
+			fmt.Fprintf(w, "  Fit %d    %-23s  local delay %.2f ms  route inflation %.3f\n",
+				i+1, step.Center.Coordinates(), step.DelayMs, step.Inflation)
 		}
 	} else {
 		fmt.Fprintln(w, "  Calibration unavailable. Using the default distance model.")
 	}
 
 	prev := trace.Start
-	fmt.Fprintf(w, "  Start    %10.5f, %10.5f\n", prev.Lat, prev.Lon)
+	fmt.Fprintf(w, "  Start    %s\n", prev.Coordinates())
 	for i, p := range trace.Passes {
-		fmt.Fprintf(w, "  Pass %d   %10.5f, %10.5f  moved %.2f km\n", i+1, p.Lat, p.Lon, prev.Distance(p))
+		fmt.Fprintf(w, "  Pass %d   %-23s  moved %.2f km\n", i+1, p.Coordinates(), prev.Distance(p))
 		prev = p
 	}
 
 	showDistances(w, est)
-	fmt.Fprintf(w, "\nFinal estimate  %.5f, %.5f  %s, %s\n", est.Center.Lat, est.Center.Lon, est.NearestCity.Name, est.NearestCity.Country)
+	fmt.Fprintf(w, "\nFinal estimate  %s  %s, %s\n", est.Center.Coordinates(), est.NearestCity.Name, est.NearestCity.Country)
 }
 
 func showDistances(w io.Writer, est locate.Estimate) {

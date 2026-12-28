@@ -128,7 +128,8 @@ func (r report) write(out, stderr io.Writer, asJSON, debug bool) error {
 		return err
 	}
 
-	_, err := fmt.Fprintf(out, "%.5f, %.5f, %s, %s\n", r.Latitude, r.Longitude, r.Country, r.City)
+	point := locate.Point{Lat: r.Latitude, Lon: r.Longitude}
+	_, err := fmt.Fprintf(out, "%s, %s, %s\n", point.Coordinates(), r.Country, r.City)
 	return err
 }
 

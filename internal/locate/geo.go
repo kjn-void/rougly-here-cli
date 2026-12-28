@@ -1,6 +1,7 @@
 package locate
 
 import (
+	"fmt"
 	"math"
 	"strings"
 )
@@ -17,6 +18,19 @@ const (
 type Point struct {
 	Lat float64 `json:"lat"`
 	Lon float64 `json:"lon"`
+}
+
+// Coordinates formats latitude and longitude for human-readable output.
+func (p Point) Coordinates() string {
+	lat, lon := "N", "E"
+	if p.Lat < 0 {
+		lat = "S"
+	}
+	if p.Lon < 0 {
+		lon = "W"
+	}
+
+	return fmt.Sprintf("%.4f° %s, %.4f° %s", math.Abs(p.Lat), lat, math.Abs(p.Lon), lon)
 }
 
 type City struct {

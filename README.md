@@ -9,11 +9,11 @@ go build -o roughly-here .
 ./roughly-here
 ```
 
-Standard output contains **latitude, longitude, country, closest city** in that order. Coordinates use signed decimal degrees, positive north and east. Try a reproducible offline run with Tokyo.
+Standard output contains **latitude, longitude, country, closest city** in that order. Text output shows four decimal places and compass directions. JSON and Google Maps links use signed decimal degrees. Try a reproducible offline run with Tokyo.
 
 ```console
 $ ./roughly-here --sim Tokyo
-36.21408, 139.75003, Japan, Tokyo
+36.2141° N, 139.7500° E, Japan, Tokyo
 $ ./roughly-here --sim Tokyo --maps
 https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003
 ```

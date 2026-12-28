@@ -221,8 +221,8 @@ func run(ctx context.Context, e *locate.Estimator, opts Options, seed []locate.P
 	// Reuse the estimate that drives selection for the end-of-round summary.
 	estimate := func() locate.Estimate {
 		est := e.Estimate(results)
-		opts.log("  Estimate after %d servers: %.5f, %.5f  %s, %s  radius %.1f km  (%d used)",
-			len(results), est.Center.Lat, est.Center.Lon, est.NearestCity.Name, est.NearestCity.Country,
+		opts.log("  Estimate after %d servers: %s  %s, %s  radius %.1f km  (%d used)",
+			len(results), est.Center.Coordinates(), est.NearestCity.Name, est.NearestCity.Country,
 			est.RadiusKm, len(est.Calibrated))
 		return est
 	}
