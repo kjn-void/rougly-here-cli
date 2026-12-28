@@ -1,6 +1,8 @@
 # Roughly Here CLI
 
-Estimate a network location from HTTPS response times. Go 1.22 or later builds a single executable with embedded geography and server data. The CLI uses only the Go standard library.
+Roughly Here CLI is a Go port of [Roughly Here](https://github.com/GBerghoff/roughly-here) by [GBerghoff](https://github.com/GBerghoff). It estimates your network location from HTTPS response times using the original project's algorithm and geographic data.
+
+Go 1.22 or later builds a single executable with all data embedded. The CLI uses only the Go standard library.
 
 ```sh
 go build -o roughly-here .
@@ -15,6 +17,10 @@ $ ./roughly-here --sim Tokyo
 $ ./roughly-here --sim Tokyo --maps
 https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003
 ```
+
+[![Google Maps screenshot showing the simulated estimate north of Tokyo, Japan](docs/google-maps-tokyo.png)](https://www.google.com/maps/search/?api=1&query=36.21408%2C139.75003)
+
+*The red pin marks the estimate from `--sim Tokyo`, about 60 km north of Tokyo. Click the screenshot to open the pin in Google Maps.*
 
 The coordinates describe the estimated network exit. The country belongs to the nearest of 795 catalogued cities and can differ from the actual country near borders. The number of decimal places is for formatting. Use `--json` to see the estimated uncertainty radius in kilometres.
 
